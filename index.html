@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f2544" />
+  <title>غرفة التكامل الحسي VR</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <style>
+    :root {
+      --bg-panel: rgba(15, 23, 42, 0.78);
+      --border-panel: rgba(148, 163, 184, 0.28);
+      --text-main: #f8fafc;
+      --text-muted: #cbd5e1;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0f2544;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+      color: var(--text-main);
+      touch-action: none;
+    }
+    canvas#vr-canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+
+    #top-bar {
+      position: fixed; top: 14px; left: 14px; right: 14px; z-index: 20;
+      display: flex; justify-content: space-between; align-items: center;
+      pointer-events: none;
+    }
+    .bar-group { display: flex; gap: 8px; align-items: center; pointer-events: auto; }
+    .pill {
+      background: rgba(15, 23, 42, 0.62);
+      border: 1px solid var(--border-panel);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      padding: 7px 14px; border-radius: 999px;
+      font-size: 13px; color: var(--text-main);
+    }
+    .pill strong { color: #7dd3fc; margin-inline-start: 4px; }
+    .hud-btn {
+      width: 40px; height: 40px; border-radius: 50%;
+      border: 1px solid var(--border-panel);
+      background: rgba(15, 23, 42, 0.62);
+      backdrop-filter: blur(10px);
+      color: var(--text-main); cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 16px;
+    }
+    .hud-btn:hover { background: rgba(30, 41, 59, 0.9); }
+
+    #xr-enter-btn {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      z-index: 20; padding: 10px 24px; border-radius: 999px;
+      border: 1px solid rgba(56, 189, 248, 0.6);
+      background: rgba(14, 116, 144, 0.78);
+      backdrop-filter: blur(10px);
+      color: #f0f9ff; font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    #xr-enter-btn:disabled { opacity: 0.65; cursor: default; }
+
+    #status-toast {
+      position: fixed; bottom: 68px; left: 50%; transform: translateX(-50%);
+      z-index: 25; background: rgba(15, 23, 42, 0.88);
+      border: 1px solid var(--border-panel); color: #f8fafc;
+      padding: 8px 18px; border-radius: 999px; font-size: 13px;
+      opacity: 0; pointer-events: none; transition: opacity 0.25s;
+      white-space: nowrap;
+    }
+    #status-toast.show { opacity: 1; }
+
+    #settings-panel {
+      position: fixed; top: 64px; inset-inline-end: 14px;
+      width: min(330px, calc(100vw - 28px));
+      max-height: calc(100vh - 100px); overflow-y: auto;
+      z-index: 30; background: var(--bg-panel);
+      border: 1px solid var(--border-panel);
+      backdrop-filter: blur(14px);
+      border-radius: 16px; padding: 16px;
+      display: none; flex-direction: column; gap: 12px;
+    }
+    #settings-panel.open { display: flex; }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-panel); padding-bottom: 8px; }
+    .control-group { display: flex; flex-direction: column; gap: 5px; }
+    .control-group label { font-size: 12px; color: var(--text-muted); display: flex; justify-content: space-between; }
+    select, input[type="range"], button.action-btn {
+      width: 100%; border-radius: 10px; border: 1px solid var(--border-panel);
+      background: rgba(30, 41, 59, 0.88); color: var(--text-main);
+      padding: 8px 10px; font-size: 13px;
+    }
+    .lighting-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    .mode-btn {
+      padding: 8px 6px; border-radius: 10px; border: 1px solid var(--border-panel);
+      background: rgba(30, 41, 59, 0.65); color: var(--text-muted); font-size: 12px; cursor: pointer;
+    }
+    .mode-btn.active { background: rgba(56, 189, 248, 0.25); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .action-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .hint { font-size: 11px; color: #94a3b8; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <canvas id="vr-canvas"></canvas>
+
+  <div id="top-bar">
+    <div class="bar-group">
+      <div class="pill"><span data-i18n="scoreLabel">الكرات:</span><strong id="score-value">0</strong></div>
+      <div class="pill"><span data-i18n="bubbleScoreLabel">البوالين:</span><strong id="bubble-score-value">0</strong></div>
+    </div>
+    <div class="bar-group">
+      <button id="audio-toggle-btn" class="hud-btn" title="الصوت">🔊</button>
+      <button id="settings-toggle-btn" class="hud-btn" title="الإعدادات">⚙️</button>
+    </div>
+  </div>
+
+  <aside id="settings-panel">
+    <div class="panel-head">
+      <strong data-i18n="settingsTitle">إعدادات الغرفة الحسية</strong>
+      <button id="close-settings-btn" class="hud-btn" style="width:30px;height:30px;font-size:13px;">✕</button>
+    </div>
+
+    <div class="control-group">
+      <label data-i18n="languageLabel">اللغة</label>
+      <select id="lang-select">
+        <option value="ar">العربية (RTL)</option>
+        <option value="en">English</option>
+        <option value="fr">Français</option>
+        <option value="es">Español</option>
+        <option value="de">Deutsch</option>
+        <option value="tr">Türkçe</option>
+        <option value="zh">中文</option>
+        <option value="ja">日本語</option>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label data-i18n="lightingLabel">أوضاع الإضاءة</label>
+      <div class="lighting-grid" id="lighting-modes">
+        <button class="mode-btn active" data-mode="calmBlue" data-i18n="modeCalmBlue">هدوء أزرق</button>
+        <button class="mode-btn" data-mode="warmSunset" data-i18n="modeWarmSunset">غروب دافئ</button>
+        <button class="mode-btn" data-mode="forestMint" data-i18n="modeForestMint">غابة خضراء</button>
+        <button class="mode-btn" data-mode="softLavender" data-i18n="modeSoftLavender">بنفسجي ناعم</button>
+        <button class="mode-btn" data-mode="uvBlack" data-i18n="modeUvBlack" style="grid-column: span 2;">الغرفة السوداء (UV)</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <label data-i18n="ambientLabel">الصوت المحيطي</label>
+      <select id="ambient-type">
+        <option value="brown" data-i18n="soundBrown">ضوضاء بنية دافئة</option>
+        <option value="rain" data-i18n="soundRain">مطر هادئ</option>
+        <option value="drone" data-i18n="soundDrone">نغمة تأمل</option>
+        <option value="off" data-i18n="soundOff">صامت</option>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label><span data-i18n="volumeLabel">مستوى الصوت</span><span id="volume-readout">35%</span></label>
+      <input id="volume-slider" type="range" min="0" max="100" value="35" />
+    </div>
+
+    <div class="action-row">
+      <button id="reset-balls-btn" class="action-btn" data-i18n="resetBtn">تصفير العدادات</button>
+      <button id="reset-cam-btn" class="action-btn" data-i18n="resetCamBtn">إعادة الزاوية</button>
+    </div>
+
+    <p class="hint" data-i18n="controlsHint">
+      على الشاشة: اضغط على البوالين ليختفي البالون ويتولد غيره باستمرار، واسحب الكرات لصناديقها لتُولد كرات جديدة بلا توقف. اسحب الخلفية للدوران 360° واستخدم الأسهم أو WASD للمشي. في النظارة: المس البوالين بيديك أو بأذرع التحكم، واقرص الكرات لنقلها.
+    </p>
+  </aside>
+
+  <div id="status-toast"></div>
+  <button id="xr-enter-btn" data-i18n="enterVR">وضع VR / النظارة</button>
+
+  <script type="module">
+    import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+
+    const I18N = {
+      ar: { dir:'rtl', scoreLabel:'الكرات:', bubbleScoreLabel:'البوالين:', settingsTitle:'إعدادات الغرفة الحسية', languageLabel:'اللغة', lightingLabel:'أوضاع الإضاءة', modeCalmBlue:'هدوء أزرق', modeWarmSunset:'غروب دافئ', modeForestMint:'غابة خضراء', modeSoftLavender:'بنفسجي ناعم', modeUvBlack:'الغرفة السوداء (UV)', ambientLabel:'الصوت المحيطي', soundBrown:'ضوضاء بنية دافئة', soundRain:'مطر هادئ', soundDrone:'نغمة تأمل', soundOff:'صامت', volumeLabel:'مستوى الصوت', resetBtn:'تصفير العدادات', resetCamBtn:'إعادة الزاوية', enterVR:'وضع VR / النظارة', exitVR:'الخروج من VR', vrUnavailable:'وضع VR للنظارة — استخدم الماوس والأسهم هنا', matchMsg:'أحسنت! كرة جديدة وصلت', popMsg:'رائع! بالون جديد ظهر', gentleReturnMsg:'جرّب وضعها في الصندوق المطابق', controlsHint:'على الشاشة: اضغط على البوالين ليختفي البالون ويتولد غيره باستمرار، واسحب الكرات لصناديقها لتُولد كرات جديدة بلا توقف. اسحب الخلفية للدوران 360° واستخدم الأسهم أو WASD للمشي. في النظارة: المس البوالين بيديك أو بأذرع التحكم، واقرص الكرات لنقلها.' },
+      en: { dir:'ltr', scoreLabel:'Balls:', bubbleScoreLabel:'Balloons:', settingsTitle:'Sensory Room Settings', languageLabel:'Language', lightingLabel:'Lighting Modes', modeCalmBlue:'Calm Blue', modeWarmSunset:'Warm Sunset', modeForestMint:'Forest Mint', modeSoftLavender:'Soft Lavender', modeUvBlack:'Black Room (UV)', ambientLabel:'Ambient Sound', soundBrown:'Warm Brown Noise', soundRain:'Gentle Rain', soundDrone:'Meditation Drone', soundOff:'Muted', volumeLabel:'Volume', resetBtn:'Reset Scores', resetCamBtn:'Reset View', enterVR:'Enter VR', exitVR:'Exit VR', vrUnavailable:'VR headset mode — use mouse & WASD here', matchMsg:'Nice! New ball spawned', popMsg:'Pop! New balloon spawned', gentleReturnMsg:'Try placing it in the matching box', controlsHint:'Endless mode: tap balloons to pop & spawn new ones, sort balls to spawn new ones continuously. Drag background for 360°, WASD to walk.' },
+      fr: { dir:'ltr', scoreLabel:'Balles :', bubbleScoreLabel:'Ballons :', settingsTitle:'Paramètres', languageLabel:'Langue', lightingLabel:'Éclairage', modeCalmBlue:'Bleu calme', modeWarmSunset:'Coucher chaud', modeForestMint:'Forêt', modeSoftLavender:'Lavande', modeUvBlack:'Salle noire (UV)', ambientLabel:'Son', soundBrown:'Bruit brun', soundRain:'Pluie douce', soundDrone:'Méditation', soundOff:'Muet', volumeLabel:'Volume', resetBtn:'Réinitialiser', resetCamBtn:'Centrer vue', enterVR:'Mode VR', exitVR:'Quitter VR', vrUnavailable:'Mode VR — utilisez souris et flèches', matchMsg:'Bravo ! Nouvelle balle', popMsg:'Pop ! Nouveau ballon', gentleReturnMsg:'Essayez la bonne couleur', controlsHint:'Mode infini : touchez les ballons et triez les balles.' },
+      es: { dir:'ltr', scoreLabel:'Bolas:', bubbleScoreLabel:'Globos:', settingsTitle:'Ajustes', languageLabel:'Idioma', lightingLabel:'Iluminación', modeCalmBlue:'Azul calmo', modeWarmSunset:'Atardecer', modeForestMint:'Bosque', modeSoftLavender:'Lavanda', modeUvBlack:'Sala negra (UV)', ambientLabel:'Sonido', soundBrown:'Ruido marrón', soundRain:'Lluvia', soundDrone:'Tono zen', soundOff:'Silencio', volumeLabel:'Volumen', resetBtn:'Reiniciar', resetCamBtn:'Centrar vista', enterVR:'Entrar en VR', exitVR:'Salir de VR', vrUnavailable:'Modo VR — usa ratón y teclas', matchMsg:'¡Bien! Nueva bola', popMsg:'¡Pop! Nuevo globo', gentleReturnMsg:'Prueba en su caja', controlsHint:'Modo infinito: toca los globos y ordena las bolas.' },
+      de: { dir:'ltr', scoreLabel:'Bälle:', bubbleScoreLabel:'Ballons:', settingsTitle:'Einstellungen', languageLabel:'Sprache', lightingLabel:'Licht', modeCalmBlue:'Blau', modeWarmSunset:'Sonnenuntergang', modeForestMint:'Wald', modeSoftLavender:'Lavendel', modeUvBlack:'Schwarzlicht (UV)', ambientLabel:'Klang', soundBrown:'Braunes Rauschen', soundRain:'Regen', soundDrone:'Atemton', soundOff:'Stumm', volumeLabel:'Lautstärke', resetBtn:'Zurücksetzen', resetCamBtn:'Ansicht zurück', enterVR:'VR starten', exitVR:'VR beenden', vrUnavailable:'VR-Modus — Maus und Tasten nutzen', matchMsg:'Gut! Neuer Ball', popMsg:'Pop! Neuer Ballon', gentleReturnMsg:'Versuche die passende Box', controlsHint:'Endlosmodus: Ballons antippen und Bälle sortieren.' },
+      tr: { dir:'ltr', scoreLabel:'Toplar:', bubbleScoreLabel:'Balonlar:', settingsTitle:'Ayarlar', languageLabel:'Dil', lightingLabel:'Işık', modeCalmBlue:'Sakin Mavi', modeWarmSunset:'Gün Batımı', modeForestMint:'Orman', modeSoftLavender:'Lavanta', modeUvBlack:'Karanlık (UV)', ambientLabel:'Ses', soundBrown:'Kahve Gürültü', soundRain:'Yağmur', soundDrone:'Meditasyon', soundOff:'Sessiz', volumeLabel:'Ses', resetBtn:'Sıfırla', resetCamBtn:'Açıyı sıfırla', enterVR:'VR Modu', exitVR:'Çıkış', vrUnavailable:'VR modu — fare ve tuşları kullanın', matchMsg:'Harika! Yeni top geldi', popMsg:'Patladı! Yeni balon', gentleReturnMsg:'Doğru kutuyu dene', controlsHint:'Sonsuz mod: balonlara dokunun ve topları kutulara taşıyın.' },
+      zh: { dir:'ltr', scoreLabel:'球:', bubbleScoreLabel:'气球:', settingsTitle:'设置', languageLabel:'语言', lightingLabel:'灯光', modeCalmBlue:'宁静蓝', modeWarmSunset:'暖日落', modeForestMint:'森林绿', modeSoftLavender:'薰衣草', modeUvBlack:'黑光屋(UV)', ambientLabel:'声音', soundBrown:'棕噪音', soundRain:'雨声', soundDrone:'冥想音', soundOff:'静音', volumeLabel:'音量', resetBtn:'重置计数', resetCamBtn:'重置视角', enterVR:'进入 VR', exitVR:'退出 VR', vrUnavailable:'VR 模式 — 使用鼠标和方向键', matchMsg:'很好! 新球已生成', popMsg:'轻点! 新气球', gentleReturnMsg:'放入同色盒子', controlsHint:'无限模式：点击气球并分类球体。' },
+      ja: { dir:'ltr', scoreLabel:'ボール:', bubbleScoreLabel:'風船:', settingsTitle:'設定', languageLabel:'言語', lightingLabel:'照明', modeCalmBlue:'ブルー', modeWarmSunset:'サンセット', modeForestMint:'フォレスト', modeSoftLavender:'ラベンダー', modeUvBlack:'ブラック(UV)', ambientLabel:'音', soundBrown:'ブラウンノイズ', soundRain:'雨', soundDrone:'瞑想', soundOff:'ミュート', volumeLabel:'音量', resetBtn:'リセット', resetCamBtn:'視点リセット', enterVR:'VRモード', exitVR:'終了', vrUnavailable:'VRモード — マウスとキー操作', matchMsg:'いいね! 新しいボール', popMsg:'ポン! 新しい風船', gentleReturnMsg:'同じ色の箱へ', controlsHint:'無限モード：風船をタップしてボールを分類。' }
+    };
+
+    let currentLang = 'ar';
+    function applyLanguage(lang) {
+      currentLang = I18N[lang] ? lang : 'ar';
+      const pack = I18N[currentLang];
+      document.documentElement.lang = currentLang;
+      document.documentElement.dir = pack.dir;
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const k = el.getAttribute('data-i18n');
+        if (pack[k]) el.textContent = pack[k];
+      });
+      document.getElementById('lang-select').value = currentLang;
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const t = document.getElementById('status-toast');
+      t.textContent = msg; t.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+    }
+
+    class SensoryAudio {
+      constructor() { this.ctx = null; this.master = null; this.node = null; this.muted = false; this.vol = 0.35; }
+      ensure() {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return false;
+          this.ctx = new AC();
+          this.master = this.ctx.createGain();
+          this.master.gain.value = this.muted ? 0 : this.vol;
+          this.master.connect(this.ctx.destination);
+        }
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        return true;
+      }
+      setVolume(v) { this.vol = v; if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : v, this.ctx.currentTime, 0.08); }
+      setMuted(m) { this.muted = m; this.setVolume(this.vol); document.getElementById('audio-toggle-btn').textContent = m ? '🔇' : '🔊'; }
+      stop() { if (this.node) { try { this.node.stop(); this.node.disconnect(); } catch(_){} this.node = null; } }
+      setAmbient(type) {
+        if (!this.ensure()) return;
+        this.stop();
+        if (type === 'off') return;
+        const buf = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        let last = 0;
+        for (let i = 0; i < d.length; i++) {
+          const w = Math.random() * 2 - 1;
+          if (type === 'brown') { d[i] = (last + 0.02 * w) / 1.02; last = d[i]; d[i] *= 2.5; }
+          else d[i] = w * 0.2;
+        }
+        const src = this.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = type === 'rain' ? 'bandpass' : 'lowpass';
+        filter.frequency.value = type === 'rain' ? 1100 : (type === 'drone' ? 220 : 340);
+        const g = this.ctx.createGain(); g.gain.value = 0.28;
+        src.connect(filter); filter.connect(g); g.connect(this.master);
+        src.start(); this.node = src;
+      }
+      chime(freq = 523.25) {
+        if (!this.ensure() || this.muted) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine'; osc.frequency.setValueAtTime(freq, now);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.exponentialRampToValueAtTime(0.18, now + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+        osc.connect(g); g.connect(this.master);
+        osc.start(now); osc.stop(now + 0.9);
+      }
+    }
+    const audio = new SensoryAudio();
+
+    const canvas = document.getElementById('vr-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.xr.enabled = true;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f2544);
+    scene.fog = new THREE.FogExp2(0x0f2544, 0.055);
+
+    const rig = new THREE.Group();
+    rig.position.set(0, 0, 1.35);
+    scene.add(rig);
+
+    const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.05, 60);
+    camera.position.set(0, 1.48, 0);
+    rig.add(camera);
+
+    const hemi = new THREE.HemisphereLight(0xbae6fd, 0x1e3a5f, 1.35);
+    scene.add(hemi);
+    const dir = new THREE.DirectionalLight(0xe0f2fe, 1.15);
+    dir.position.set(2, 4, 2);
+    scene.add(dir);
+    const p1 = new THREE.PointLight(0x38bdf8, 1.8, 12);
+    p1.position.set(-2.5, 2.4, -1.8);
+    scene.add(p1);
+    const p2 = new THREE.PointLight(0xc084fc, 1.6, 12);
+    p2.position.set(2.5, 2.4, -1.8);
+    scene.add(p2);
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(10, 10),
+      new THREE.MeshStandardMaterial({ color: 0x173256, roughness: 0.78 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x132b4f, roughness: 0.85, side: THREE.BackSide });
+    const roomBox = new THREE.Mesh(new THREE.BoxGeometry(10, 4.4, 10), wallMat);
+    roomBox.position.y = 2.2;
+    scene.add(roomBox);
+
+    const starGeo = new THREE.BufferGeometry();
+    const starCount = 180;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      starPos[i * 3] = (Math.random() - 0.5) * 9.2;
+      starPos[i * 3 + 1] = 2.2 + Math.random() * 2.1;
+      starPos[i * 3 + 2] = (Math.random() - 0.5) * 9.2;
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xe0f2fe, size: 0.055, transparent: true, opacity: 0.85 })));
+
+    const bubbles = [];
+    [[-2.4, -3.2, 0x38bdf8], [2.4, -3.2, 0xa78bfa], [0, -3.6, 0x34d399]].forEach(([x, z, col]) => {
+      const pipe = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.18, 3.6, 24),
+        new THREE.MeshPhysicalMaterial({ color: col, emissive: col, emissiveIntensity: 0.45, transparent: true, opacity: 0.34, roughness: 0.15 })
+      );
+      pipe.position.set(x, 1.8, z);
+      scene.add(pipe);
+      for (let i = 0; i < 8; i++) {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.04 + Math.random() * 0.04, 12, 12), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.72 }));
+        b.position.set(x + (Math.random() - 0.5) * 0.16, Math.random() * 3.4, z + (Math.random() - 0.5) * 0.16);
+        b.userData = { speed: 0.25 + Math.random() * 0.25 };
+        scene.add(b); bubbles.push(b);
+      }
+    });
+
+    // ---- توليد بوالين مستمر (يُفرقع ويُحذف ويتولد غيره فوراً) ----
+    const BALLOON_COLORS = [0xf472b6, 0xfbbf24, 0x38bdf8, 0xc084fc, 0x34d399, 0xfb7185];
+    const floatingOrbs = [];
+    let poppedOrbs = 0;
+
+    function spawnBalloon() {
+      const col = BALLOON_COLORS[Math.floor(Math.random() * BALLOON_COLORS.length)];
+      const radius = 0.18 + Math.random() * 0.08;
+      const orb = new THREE.Mesh(
+        new THREE.SphereGeometry(radius, 24, 24),
+        new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.38, roughness: 0.2, transparent: true, opacity: 0.88 })
+      );
+      orb.position.set(
+        (Math.random() - 0.5) * 3.6,
+        1.15 + Math.random() * 1.15,
+        -1.9 + (Math.random() - 0.5) * 1.1
+      );
+      orb.scale.setScalar(0.1);
+      orb.userData = { baseY: orb.position.y, phase: Math.random() * 6.28, cooldown: 0.35 };
+      scene.add(orb);
+      floatingOrbs.push(orb);
+    }
+
+    for (let i = 0; i < 6; i++) spawnBalloon();
+
+    function popOrb(orb) {
+      if (orb.userData.cooldown > 0) return;
+      const idx = floatingOrbs.indexOf(orb);
+      if (idx === -1) return;
+
+      // حذف البالون القديم
+      floatingOrbs.splice(idx, 1);
+      scene.remove(orb);
+      orb.geometry.dispose();
+      orb.material.dispose();
+
+      // زيادة العداد
+      poppedOrbs += 1;
+      document.getElementById('bubble-score-value').textContent = String(poppedOrbs);
+      audio.chime(698.46);
+      showToast(`${I18N[currentLang].popMsg} (${poppedOrbs})`);
+
+      // توليد بالون جديد تماماً فوراً
+      spawnBalloon();
+    }
+
+    // ---- الطاولة والصناديق وتوليد الكرات المستمر ----
+    const table = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.08, 1.1), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 }));
+    table.position.set(0, 0.82, -0.75);
+    scene.add(table);
+
+    const ITEMS = [
+      { id: 'cyan', color: 0x38bdf8, x: -0.72 },
+      { id: 'pink', color: 0xf472b6, x: -0.24 },
+      { id: 'mint', color: 0x34d399, x: 0.24 },
+      { id: 'yellow', color: 0xfacc15, x: 0.72 }
+    ];
+    const boxes = [];
+    const balls = [];
+    let sortedCount = 0;
+
+    ITEMS.forEach(cfg => {
+      const g = new THREE.Group();
+      g.position.set(cfg.x, 0.96, -0.96);
+      const mat = new THREE.MeshStandardMaterial({ color: cfg.color, emissive: cfg.color, emissiveIntensity: 0.25, transparent: true, opacity: 0.58, roughness: 0.25 });
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.2, 0.36), mat);
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.37, 0.21, 0.37)), new THREE.LineBasicMaterial({ color: cfg.color }));
+      g.add(base); g.add(edges);
+      g.userData = { id: cfg.id, mat, glow: 0 };
+      scene.add(g); boxes.push(g);
+    });
+
+    function spawnBallAtSlot(slotIdx) {
+      const cfg = ITEMS[Math.floor(Math.random() * ITEMS.length)];
+      const home = new THREE.Vector3(ITEMS[slotIdx].x, 0.95, -0.45);
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.088, 28, 28),
+        new THREE.MeshStandardMaterial({ color: cfg.color, emissive: cfg.color, emissiveIntensity: 0.28, roughness: 0.2 })
+      );
+      mesh.position.copy(home);
+      mesh.scale.setScalar(0.1);
+      mesh.userData = { id: cfg.id, slotIdx, home, target: null, grabbedBy: null };
+      scene.add(mesh);
+      balls.push(mesh);
+    }
+
+    function resetAll() {
+      balls.forEach(b => { scene.remove(b); b.geometry.dispose(); b.material.dispose(); });
+      balls.length = 0;
+      sortedCount = 0;
+      poppedOrbs = 0;
+      document.getElementById('score-value').textContent = '0';
+      document.getElementById('bubble-score-value').textContent = '0';
+      for (let i = 0; i < ITEMS.length; i++) spawnBallAtSlot(i);
+    }
+    resetAll();
+
+    const MODES = {
+      calmBlue:    { bg:0x0f2544, floor:0x173256, wall:0x132b4f, hSky:0xbae6fd, hInt:1.35, dInt:1.15 },
+      warmSunset:  { bg:0x3b1f2b, floor:0x4b2832, wall:0x3f212c, hSky:0xffd6a5, hInt:1.3,  dInt:1.1 },
+      forestMint:  { bg:0x0f2e25, floor:0x164034, wall:0x12362c, hSky:0x99f6e4, hInt:1.3,  dInt:1.1 },
+      softLavender:{ bg:0x251a40, floor:0x312354, wall:0x2a1d47, hSky:0xe9d5ff, hInt:1.3,  dInt:1.05 },
+      uvBlack:     { bg:0x04040f, floor:0x08081a, wall:0x060614, hSky:0x4c1d95, hInt:0.55, dInt:0.3 }
+    };
+    function applyMode(key) {
+      const m = MODES[key] || MODES.calmBlue;
+      scene.background.setHex(m.bg); scene.fog.color.setHex(m.bg);
+      floor.material.color.setHex(m.floor); wallMat.color.setHex(m.wall);
+      hemi.color.setHex(m.hSky); hemi.intensity = m.hInt; dir.intensity = m.dInt;
+      document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === key));
+    }
+
+    // ---- عند مطابقة الكرة: تُحسب + تُحذف + تتولد كرة جديدة في نفس المكان ----
+    function releaseBall(b) {
+      if (!b) return;
+      b.userData.grabbedBy = null;
+      for (const box of boxes) {
+        if (b.position.distanceTo(box.position) < 0.34) {
+          if (box.userData.id === b.userData.id) {
+            const slotIdx = b.userData.slotIdx;
+            const bIdx = balls.indexOf(b);
+            if (bIdx !== -1) balls.splice(bIdx, 1);
+            scene.remove(b);
+            b.geometry.dispose();
+            b.material.dispose();
+
+            box.userData.glow = 1.0;
+            sortedCount += 1;
+            document.getElementById('score-value').textContent = String(sortedCount);
+            audio.chime(587.33);
+            showToast(`${I18N[currentLang].matchMsg} (${sortedCount})`);
+
+            // توليد كرة جديدة مكان التي فُرزت
+            setTimeout(() => spawnBallAtSlot(slotIdx), 250);
+            return;
+          } else {
+            b.userData.target = b.userData.home.clone();
+            showToast(I18N[currentLang].gentleReturnMsg);
+            return;
+          }
+        }
+      }
+      b.userData.target = b.userData.home.clone();
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.96);
+    const hitPt = new THREE.Vector3();
+    let pointerBall = null;
+    let isLooking = false;
+    let lastX = 0, lastY = 0;
+    let yaw = 0, pitch = -0.14;
+
+    function updateCamRot() {
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = yaw;
+      camera.rotation.x = THREE.MathUtils.clamp(pitch, -0.9, 0.9);
+    }
+    updateCamRot();
+
+    canvas.addEventListener('pointerdown', e => {
+      if (xrSession) return;
+      audio.ensure();
+      const r = canvas.getBoundingClientRect();
+      ndc.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+      ndc.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+
+      const ballHits = raycaster.intersectObjects(balls);
+      if (ballHits.length > 0) {
+        pointerBall = ballHits[0].object;
+        pointerBall.userData.grabbedBy = 'pointer';
+        pointerBall.userData.target = null;
+        return;
+      }
+
+      const orbHits = raycaster.intersectObjects(floatingOrbs);
+      if (orbHits.length > 0) {
+        popOrb(orbHits[0].object);
+        return;
+      }
+
+      isLooking = true; lastX = e.clientX; lastY = e.clientY;
+    });
+
+    window.addEventListener('pointermove', e => {
+      if (xrSession) return;
+      if (pointerBall) {
+        const r = canvas.getBoundingClientRect();
+        ndc.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+        ndc.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+        raycaster.setFromCamera(ndc, camera);
+        if (raycaster.ray.intersectPlane(plane, hitPt)) {
+          pointerBall.position.set(THREE.MathUtils.clamp(hitPt.x, -1.05, 1.05), 1.04, THREE.MathUtils.clamp(hitPt.z, -1.2, -0.25));
+        }
+      } else if (isLooking) {
+        yaw -= (e.clientX - lastX) * 0.005;
+        pitch -= (e.clientY - lastY) * 0.005;
+        lastX = e.clientX; lastY = e.clientY;
+        updateCamRot();
+      }
+    });
+
+    window.addEventListener('pointerup', () => {
+      if (pointerBall) { releaseBall(pointerBall); pointerBall = null; }
+      isLooking = false;
+    });
+
+    // ---- التفاعل باليدين في VR ----
+    const xrGrabState = new Map();
+    const handCursors = [];
+
+    for (let i = 0; i < 2; i++) {
+      const controller = renderer.xr.getController(i);
+      const hand = renderer.xr.getHand(i);
+
+      const cursor = new THREE.Mesh(
+        new THREE.SphereGeometry(0.032, 14, 14),
+        new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.8 })
+      );
+      cursor.visible = false;
+      rig.add(cursor);
+      handCursors.push({ cursor, controller, hand, isPinching: false, pinchedBall: null });
+
+      controller.addEventListener('selectstart', () => {
+        audio.ensure();
+        const wp = new THREE.Vector3();
+        controller.getWorldPosition(wp);
+        if (!tryPopOrbNear(wp)) tryGrabBallNear(wp, `ctrl_${i}`);
+      });
+      controller.addEventListener('selectend', () => releaseByOwner(`ctrl_${i}`));
+      controller.addEventListener('squeezestart', () => {
+        const wp = new THREE.Vector3();
+        controller.getWorldPosition(wp);
+        tryGrabBallNear(wp, `grip_${i}`);
+      });
+      controller.addEventListener('squeezeend', () => releaseByOwner(`grip_${i}`));
+
+      rig.add(controller);
+      rig.add(hand);
+    }
+
+    function tryPopOrbNear(worldPos) {
+      for (const orb of floatingOrbs) {
+        if (orb.position.distanceTo(worldPos) < 0.34) {
+          popOrb(orb);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function tryGrabBallNear(worldPos, ownerId) {
+      let closest = null, minDist = 0.25;
+      for (const b of balls) {
+        if (b.userData.grabbedBy) continue;
+        const d = b.position.distanceTo(worldPos);
+        if (d < minDist) { minDist = d; closest = b; }
+      }
+      if (closest) {
+        closest.userData.grabbedBy = ownerId;
+        closest.userData.target = null;
+        xrGrabState.set(ownerId, closest);
+      }
+    }
+
+    function releaseByOwner(ownerId) {
+      const ball = xrGrabState.get(ownerId);
+      if (ball) { xrGrabState.delete(ownerId); releaseBall(ball); }
+    }
+
+    function updateXRHands(frame, refSpace) {
+      if (!frame || !refSpace) return;
+      frame.session.inputSources.forEach((src, idx) => {
+        const hc = handCursors[idx];
+        if (!hc) return;
+
+        if (src.hand) {
+          const thumbTip = src.hand.get('thumb-tip');
+          const indexTip = src.hand.get('index-finger-tip');
+          if (!thumbTip || !indexTip) return;
+          const tp = frame.getJointPose(thumbTip, refSpace);
+          const ip = frame.getJointPose(indexTip, refSpace);
+          if (!tp || !ip) {
+            if (hc.pinchedBall) { releaseByOwner(`hand_${idx}`); hc.pinchedBall = null; hc.isPinching = false; }
+            hc.cursor.visible = false;
+            return;
+          }
+          const t = tp.transform.position;
+          const ind = ip.transform.position;
+          const dist = Math.hypot(t.x - ind.x, t.y - ind.y, t.z - ind.z);
+          const midLocal = new THREE.Vector3((t.x + ind.x) * 0.5, (t.y + ind.y) * 0.5, (t.z + ind.z) * 0.5);
+          const midWorld = midLocal.clone().applyMatrix4(rig.matrixWorld);
+
+          hc.cursor.position.copy(midLocal);
+          hc.cursor.visible = true;
+
+          tryPopOrbNear(midWorld);
+
+          if (!hc.isPinching && dist < 0.032) {
+            hc.isPinching = true;
+            hc.cursor.material.color.setHex(0x34d399);
+            tryGrabBallNear(midWorld, `hand_${idx}`);
+            hc.pinchedBall = xrGrabState.get(`hand_${idx}`) || null;
+          } else if (hc.isPinching && dist > 0.048) {
+            hc.isPinching = false;
+            hc.cursor.material.color.setHex(0x7dd3fc);
+            releaseByOwner(`hand_${idx}`);
+            hc.pinchedBall = null;
+          }
+          const held = xrGrabState.get(`hand_${idx}`);
+          if (held) held.position.lerp(midWorld, 0.5);
+        } else {
+          const wp = new THREE.Vector3();
+          hc.controller.getWorldPosition(wp);
+          hc.cursor.position.copy(rig.worldToLocal(wp.clone()));
+          hc.cursor.visible = true;
+          const held = xrGrabState.get(`ctrl_${idx}`) || xrGrabState.get(`grip_${idx}`);
+          if (held) held.position.lerp(wp, 0.55);
+        }
+      });
+    }
+
+    const xrBtn = document.getElementById('xr-enter-btn');
+    let xrSession = null;
+    if ('xr' in navigator) {
+      navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+        if (!ok) { xrBtn.textContent = I18N[currentLang].vrUnavailable; xrBtn.disabled = true; }
+      }).catch(() => { xrBtn.disabled = true; });
+    } else {
+      xrBtn.textContent = I18N[currentLang].vrUnavailable; xrBtn.disabled = true;
+    }
+
+    xrBtn.addEventListener('click', async () => {
+      audio.ensure();
+      if (xrSession) { await xrSession.end(); return; }
+      try {
+        const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'hand-tracking'] });
+        s.addEventListener('end', () => { xrSession = null; xrGrabState.forEach((_, k) => releaseByOwner(k)); xrBtn.textContent = I18N[currentLang].enterVR; });
+        await renderer.xr.setSession(s);
+        xrSession = s;
+        xrBtn.textContent = I18N[currentLang].exitVR;
+      } catch (_) { showToast(I18N[currentLang].vrUnavailable); }
+    });
+
+    const keys = {};
+    window.addEventListener('keydown', e => keys[e.code] = true);
+    window.addEventListener('keyup', e => keys[e.code] = false);
+
+    const clock = new THREE.Clock();
+    const moveVec = new THREE.Vector3();
+
+    renderer.setAnimationLoop((time, frame) => {
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      if (xrSession && frame) {
+        updateXRHands(frame, renderer.xr.getReferenceSpace());
+      } else {
+        const speed = 1.8 * dt;
+        moveVec.set(0, 0, 0);
+        if (keys['KeyW'] || keys['ArrowUp']) moveVec.z -= 1;
+        if (keys['KeyS'] || keys['ArrowDown']) moveVec.z += 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) moveVec.x -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) moveVec.x += 1;
+        if (moveVec.lengthSq() > 0) {
+          moveVec.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).multiplyScalar(speed);
+          rig.position.x = THREE.MathUtils.clamp(rig.position.x + moveVec.x, -4, 4);
+          rig.position.z = THREE.MathUtils.clamp(rig.position.z + moveVec.z, -2.5, 4);
+        }
+      }
+
+      bubbles.forEach(b => { b.position.y += b.userData.speed * dt; if (b.position.y > 3.55) b.position.y = 0.1; });
+      floatingOrbs.forEach(o => {
+        if (o.userData.cooldown > 0) o.userData.cooldown = Math.max(0, o.userData.cooldown - dt);
+        o.position.y = o.userData.baseY + Math.sin(time * 0.001 + o.userData.phase) * 0.16;
+        o.scale.lerp(new THREE.Vector3(1, 1, 1), 0.14);
+      });
+      balls.forEach(b => {
+        b.scale.lerp(new THREE.Vector3(1, 1, 1), 0.18);
+        if (b.userData.target && !b.userData.grabbedBy) {
+          b.position.lerp(b.userData.target, 0.14);
+          if (b.position.distanceTo(b.userData.target) < 0.005) { b.position.copy(b.userData.target); b.userData.target = null; }
+        }
+      });
+      boxes.forEach(box => {
+        if (box.userData.glow > 0) {
+          box.userData.glow = Math.max(0, box.userData.glow - dt);
+          box.userData.mat.emissiveIntensity = 0.25 + box.userData.glow * 1.1;
+        }
+      });
+
+      renderer.render(scene, camera);
+    });
+
+    const panel = document.getElementById('settings-panel');
+    document.getElementById('settings-toggle-btn').onclick = () => { audio.ensure(); panel.classList.toggle('open'); };
+    document.getElementById('close-settings-btn').onclick = () => panel.classList.remove('open');
+    document.getElementById('lang-select').onchange = e => applyLanguage(e.target.value);
+    document.getElementById('lighting-modes').onclick = e => { const b = e.target.closest('.mode-btn'); if (b) applyMode(b.dataset.mode); };
+    document.getElementById('ambient-type').onchange = e => audio.setAmbient(e.target.value);
+    document.getElementById('volume-slider').oninput = e => { document.getElementById('volume-readout').textContent = e.target.value + '%'; audio.setVolume(e.target.value / 100); };
+    document.getElementById('audio-toggle-btn').onclick = () => { audio.ensure(); audio.setMuted(!audio.muted); };
+    document.getElementById('reset-balls-btn').onclick = resetAll;
+    document.getElementById('reset-cam-btn').onclick = () => { rig.position.set(0, 0, 1.35); yaw = 0; pitch = -0.14; updateCamRot(); };
+    window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+
+    if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+    applyLanguage('ar');
+    applyMode('calmBlue');
+  </script>
+</body>
+</html>
