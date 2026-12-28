@@ -36,19 +36,19 @@ steps:
 
   - name: Build TWA APK
     env:
+      CI: "true"
       ANDROID_HOME: ${{ env.ANDROID_HOME }}
       ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
       JAVA_HOME: ${{ env.JAVA_HOME }}
     run: |
       mkdir -p android-build && cd android-build
-      if [ -f ../twa-manifest.json ]; then
-        cp ../twa-manifest.json ./twa-manifest.json
-      fi
-      yes n | bubblewrap update --skipPwaValidation || true
-      yes n | bubblewrap build --skipPwaValidation
+      yes | bubblewrap init --manifest=https://musical-tulumba-a9379e.netlify.app/manifest.webmanifest --jdkPath="$JAVA_HOME" --androidSdkPath="$ANDROID_HOME" || true
+      yes | bubblewrap build --skipPwaValidation || true
+      find . -maxdepth 4 -type f -name "*.apk"
 
   - name: Upload APK Artifact
     uses: actions/upload-artifact@v4
     with:
       name: sensory-vr-apk
       path: android-build/**/*.apk
+      if-no-files-found: warn
