@@ -21,8 +21,8 @@ steps:
     with:
       node-version: '20'
 
-  - name: Install Bubblewrap
-    run: npm i -g @bubblewrap/cli
+  - name: Install Meta Quest Bubblewrap
+    run: npm i -g @meta-quest/bubblewrap-cli
 
   - name: Setup Android SDK
     run: |
@@ -38,13 +38,28 @@ steps:
   - name: Build TWA APK
     env:
       CI: "true"
+      SENSORYVR_KEYSTORE_BASE64: ${{ secrets.SENSORYVR_KEYSTORE_BASE64 }}
+      BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.SENSORYVR_KEYSTORE_PASSWORD }}
+      BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.SENSORYVR_KEY_PASSWORD }}
       ANDROID_HOME: ${{ env.ANDROID_HOME }}
       ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
       JAVA_HOME: ${{ env.JAVA_HOME }}
     run: |
-      mkdir -p android-build && cd android-build
-      yes | bubblewrap init --manifest=https://musical-tulumba-a9379e.netlify.app/manifest.webmanifest --jdkPath="$JAVA_HOME" --androidSdkPath="$ANDROID_HOME" || true
-      yes | bubblewrap build --skipPwaValidation || true
+      mkdir -p android-build
+      cp twa-manifest.json android-build/twa-manifest.json
+      test -n "$SENSORYVR_KEYSTORE_BASE64" || { echo "Missing SENSORYVR_KEYSTORE_BASE64 secret"; exit 1; }
+      printf '%s' "$SENSORYVR_KEYSTORE_BASE64" | base64 --decode > android-build/android.keystore
+      keytool -list -v \
+        -keystore android-build/android.keystore \
+        -alias sensoryvr \
+        -storepass "$BUBBLEWRAP_KEYSTORE_PASSWORD" \
+        -keypass "$BUBBLEWRAP_KEY_PASSWORD" \
+        | grep -q 'C6:E7:05:2E:73:AA:5C:3A:21:C9:9E:17:B7:FA:97:7E:AB:91:23:88:7C:99:38:D5:B6:A3:8E:22:00:1E:12:80' \
+        || { echo "Keystore fingerprint does not match the installed Sensory VR certificate"; exit 1; }
+      bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="$ANDROID_HOME"
+      cd android-build
+      bubblewrap update --skipVersionUpgrade
+      bubblewrap build --skipPwaValidation
       find . -maxdepth 4 -type f -name "*.apk"
 
   - name: Upload APK Artifact

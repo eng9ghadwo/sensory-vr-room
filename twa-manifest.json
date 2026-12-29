@@ -1,6 +1,7 @@
 {
   "packageId": "com.sensoryvr.room",
-  "host": "chic-bombolone-182fdd.netlify.app",
+  "applicationId": "0",
+  "host": "musical-tulumba-a9379e.netlify.app",
   "name": "Sensory VR Room",
   "launcherName": "SensoryVR",
   "display": "fullscreen",
@@ -12,18 +13,19 @@
   "backgroundColor": "#0D1321",
   "enableNotifications": false,
   "startUrl": "/index.html",
-  "iconUrl": "https://chic-bombolone-182fdd.netlify.app/icons/icon-512.png",
-  "maskableIconUrl": "https://chic-bombolone-182fdd.netlify.app/icons/icon-512.png",
+  "iconUrl": "https://musical-tulumba-a9379e.netlify.app/icons/icon-512.png",
+  "maskableIconUrl": "https://musical-tulumba-a9379e.netlify.app/icons/icon-512.png",
   "splashScreenFadeOutDuration": 250,
   "signingKey": {
     "path": "./android.keystore",
     "alias": "sensoryvr"
   },
-  "appVersionName": "1.0.0",
-  "appVersionCode": 1,
+  "appVersion": "1.0.1",
+  "appVersionName": "1.0.1",
+  "appVersionCode": 2,
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
-  "webManifestUrl": "https://chic-bombolone-182fdd.netlify.app/manifest.webmanifest",
+  "webManifestUrl": "https://musical-tulumba-a9379e.netlify.app/manifest.webmanifest",
   "fallbackType": "customtabs",
   "features": {
     "playBilling": { "enabled": false },
@@ -33,7 +35,8 @@
   "enableSiteSettingsShortcut": false,
   "isChromeOSOnly": false,
   "isMetaQuest": true,
-  "fullScopeUrl": "https://chic-bombolone-182fdd.netlify.app/",
+  "horizonOSAppMode": "immersive",
+  "fullScopeUrl": "https://musical-tulumba-a9379e.netlify.app/",
   "minSdkVersion": 29,
   "orientation": "landscape",
   "fingerprints": [

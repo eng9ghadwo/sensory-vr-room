@@ -70,6 +70,13 @@
     }
     #status-toast.show { opacity: 1; }
 
+    #fatal-error {
+      position: fixed; inset: 0; z-index: 100;
+      display: none; place-items: center; padding: 32px;
+      background: #0d1321; color: #f8fafc; text-align: center;
+      font-size: 16px; line-height: 1.7; direction: rtl;
+    }
+
     #settings-panel {
       position: fixed; top: 64px; inset-inline-end: 14px;
       width: min(330px, calc(100vw - 28px));
@@ -170,10 +177,24 @@
   </aside>
 
   <div id="status-toast"></div>
+  <div id="fatal-error" role="alert"></div>
   <button id="xr-enter-btn" data-i18n="enterVR">وضع VR / النظارة</button>
 
   <script type="module">
-    import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+    function showFatalError(message, error) {
+      console.error(message, error);
+      const panel = document.getElementById('fatal-error');
+      panel.textContent = `${message}${error && (error.name || error.message) ? ` (${error.name || error.message})` : ''}`;
+      panel.style.display = 'grid';
+      const xrBtn = document.getElementById('xr-enter-btn');
+      if (xrBtn) xrBtn.disabled = true;
+    }
+
+    window.addEventListener('error', event => showFatalError('تعذر رسم غرفة الواقع الافتراضي.', event.error || event.message));
+    window.addEventListener('unhandledrejection', event => showFatalError('تعذر إكمال تشغيل غرفة الواقع الافتراضي.', event.reason));
+
+    async function boot() {
+    const THREE = await import('./vendor/three.module.js');
 
     const I18N = {
       ar: { dir:'rtl', scoreLabel:'الكرات:', bubbleScoreLabel:'البوالين:', settingsTitle:'إعدادات الغرفة الحسية', languageLabel:'اللغة', lightingLabel:'أوضاع الإضاءة', modeCalmBlue:'هدوء أزرق', modeWarmSunset:'غروب دافئ', modeForestMint:'غابة خضراء', modeSoftLavender:'بنفسجي ناعم', modeUvBlack:'الغرفة السوداء (UV)', ambientLabel:'الصوت المحيطي', soundBrown:'ضوضاء بنية دافئة', soundRain:'مطر هادئ', soundDrone:'نغمة تأمل', soundOff:'صامت', volumeLabel:'مستوى الصوت', resetBtn:'تصفير العدادات', resetCamBtn:'إعادة الزاوية', enterVR:'وضع VR / النظارة', exitVR:'الخروج من VR', vrUnavailable:'وضع VR للنظارة — استخدم الماوس والأسهم هنا', matchMsg:'أحسنت! كرة جديدة وصلت', popMsg:'رائع! بالون جديد ظهر', gentleReturnMsg:'جرّب وضعها في الصندوق المطابق', controlsHint:'على الشاشة: اضغط على البوالين ليختفي البالون ويتولد غيره باستمرار، واسحب الكرات لصناديقها لتُولد كرات جديدة بلا توقف. اسحب الخلفية للدوران 360° واستخدم الأسهم أو WASD للمشي. في النظارة: المس البوالين بيديك أو بأذرع التحكم، واقرص الكرات لنقلها.' },
@@ -263,8 +284,13 @@
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.xr.setReferenceSpaceType('local-floor');
     renderer.xr.enabled = true;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    canvas.addEventListener('webglcontextlost', event => {
+      event.preventDefault();
+      showFatalError('انقطع سياق WebGL. أغلق التجربة وافتحها من جديد.');
+    });
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0f2544);
@@ -655,25 +681,45 @@
 
     const xrBtn = document.getElementById('xr-enter-btn');
     let xrSession = null;
+    async function toggleXRSession() {
+      audio.ensure();
+      if (xrSession) {
+        await xrSession.end();
+        return;
+      }
+      try {
+        const s = await navigator.xr.requestSession('immersive-vr', {
+          requiredFeatures: ['local-floor'],
+          optionalFeatures: ['hand-tracking']
+        });
+        s.addEventListener('end', () => {
+          xrSession = null;
+          xrGrabState.forEach((_, k) => releaseByOwner(k));
+          xrBtn.textContent = I18N[currentLang].enterVR;
+        });
+        await renderer.xr.setSession(s);
+        xrSession = s;
+        xrBtn.textContent = I18N[currentLang].exitVR;
+      } catch (error) {
+        console.error('Failed to enter immersive-vr session', error);
+        showToast(`${I18N[currentLang].vrUnavailable}${error && error.name ? ` (${error.name})` : ''}`);
+      }
+    }
+
     if ('xr' in navigator) {
       navigator.xr.isSessionSupported('immersive-vr').then(ok => {
         if (!ok) { xrBtn.textContent = I18N[currentLang].vrUnavailable; xrBtn.disabled = true; }
-      }).catch(() => { xrBtn.disabled = true; });
+        else if ('getDigitalGoodsService' in window) toggleXRSession();
+      }).catch(error => {
+        console.error('Failed to check immersive-vr support', error);
+        xrBtn.textContent = I18N[currentLang].vrUnavailable;
+        xrBtn.disabled = true;
+      });
     } else {
       xrBtn.textContent = I18N[currentLang].vrUnavailable; xrBtn.disabled = true;
     }
 
-    xrBtn.addEventListener('click', async () => {
-      audio.ensure();
-      if (xrSession) { await xrSession.end(); return; }
-      try {
-        const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'hand-tracking'] });
-        s.addEventListener('end', () => { xrSession = null; xrGrabState.forEach((_, k) => releaseByOwner(k)); xrBtn.textContent = I18N[currentLang].enterVR; });
-        await renderer.xr.setSession(s);
-        xrSession = s;
-        xrBtn.textContent = I18N[currentLang].exitVR;
-      } catch (_) { showToast(I18N[currentLang].vrUnavailable); }
-    });
+    xrBtn.addEventListener('click', toggleXRSession);
 
     const keys = {};
     window.addEventListener('keydown', e => keys[e.code] = true);
@@ -736,9 +782,14 @@
     document.getElementById('reset-cam-btn').onclick = () => { rig.position.set(0, 0, 1.35); yaw = 0; pitch = -0.14; updateCamRot(); };
     window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
 
-    if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+    if ('serviceWorker' in navigator) window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Service worker registration failed', error));
+    });
     applyLanguage('ar');
     applyMode('calmBlue');
+    }
+
+    boot().catch(error => showFatalError('تعذر تحميل مشهد Three.js/WebGL.', error));
   </script>
 </body>
 </html>
